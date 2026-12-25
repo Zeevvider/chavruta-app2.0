@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useProfileDraft } from '../../src/profile/draftStore.ts';
 
 const COLORS = {
   cream: '#F7EBDD',
@@ -32,7 +33,8 @@ const OPTIONS = [
 
 export default function Interests() {
   const router = useRouter();
-  const [selected, setSelected] = useState<string[]>(['Halacha', 'Hebrew Language', 'Tehillim (Psalms)']);
+  const { draft, update } = useProfileDraft();
+  const [selected, setSelected] = useState<string[]>(draft.topics);
 
   const toggle = (label: string) => {
     setSelected((prev) =>
@@ -62,7 +64,10 @@ export default function Interests() {
       <Pressable
         style={[s.primaryBtn, !canContinue && s.disabled]}
         disabled={!canContinue}
-        onPress={() => router.push('/(auth)/boardend')}
+        onPress={() => {
+          update({ topics: selected });
+          router.push('/(auth)/hours');
+        }}
       >
         <Text style={s.primaryText}>Continue</Text>
       </Pressable>

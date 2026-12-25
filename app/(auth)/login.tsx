@@ -28,9 +28,15 @@ export default function Login() {
   const onSignIn = async () => {
     try {
       setLoading(true);
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      router.replace(HOME_ROUTE);
+      // A learner who has not finished their profile goes back to sign-up.
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('id', data.user.id)
+        .maybeSingle();
+      router.replace(profile ? HOME_ROUTE : '/(auth)/signup');
     } catch (e: any) {
       Alert.alert('Sign in failed', e.message);
     } finally {

@@ -1,5 +1,5 @@
 // app/(auth)/signup.tsx
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
+import { useProfileDraft } from '../../src/profile/draftStore.ts';
 import { supabase } from 'others/config/lib/supabase';
 
 const COLORS = {
@@ -24,15 +25,27 @@ const COLORS = {
 
 export default function Signup() {
   const router = useRouter();
+  const update = useProfileDraft((st) => st.update);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | null>(null);
   const [langs, setLangs] = useState<string[]>(['English']); // preselect English
-  const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signedIn, setSignedIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Someone who signed in with Google, or signed in without a profile yet,
+  // skips the email and password fields.
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setSignedIn(!!data?.user));
+  }, []);
 
   const canContinue = useMemo(
-    () => !!name.trim() && !!gender && langs.length > 0 && !loading,
-    [name, gender, langs, loading]
+    () =>
+      !!name.trim() && !!gender && langs.length > 0 && !busy &&
+      (signedIn || (/^\S+@\S+\.\S+$/.test(email.trim()) && password.length >= 8)),
+    [name, gender, langs, busy, signedIn, email, password]
   );
 
   const pickPhoto = async () => {
@@ -56,38 +69,30 @@ export default function Signup() {
     );
   };
 
-  // Save (or upsert) profile for the currently signed-in user.
-  // If the user isn't signed in yet, we skip saving (no crash) and still move on.
-  const saveProfileIfSignedIn = async () => {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth?.user) return; // not signed in yet (dev flow / skip)
-
-    const { error } = await supabase
-      .from('profiles')
-      .upsert({
-        id: auth.user.id,
-        name: name.trim(),
-        gender,
-        languages: langs,
-        avatar_url: null, // TODO: upload to Storage and set URL
-        onboarding_done: false,
-        updated_at: new Date().toISOString(),
-      });
-
-    if (error) {
-      // Non-fatal: let the user continue onboarding anyway.
-      console.warn('profiles upsert failed:', error);
-    }
-  };
-
+  // Keep the answers in the sign-up draft; everything is saved together on
+  // the last sign-up screen, once date of birth and free hours are known.
   const onContinue = async () => {
-    setLoading(true);
-    try {
-      await saveProfileIfSignedIn();
-      router.push('/(auth)/interests'); // next step in the flow
-    } finally {
-      setLoading(false);
+    if (!signedIn) {
+      setBusy(true);
+      const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+      setBusy(false);
+      if (error) {
+        Alert.alert('Could not create your account', error.message);
+        return;
+      }
+      if (!data.session) {
+        // The Supabase project asks new users to confirm their email first.
+        Alert.alert(
+          'Check your email',
+          'We sent you a link to confirm your account. Confirm it, then sign in to finish your profile.',
+        );
+        router.replace('/(auth)/login');
+        return;
+      }
+      setSignedIn(true);
     }
+    update({ name: name.trim(), gender, languages: langs });
+    router.push('/(auth)/about'); // next step in the flow
   };
 
   return (
@@ -109,6 +114,28 @@ export default function Signup() {
         value={name}
         onChangeText={setName}
       />
+
+      {!signedIn && (
+        <>
+          <TextInput
+            style={[s.input, { marginTop: 12 }]}
+            placeholder="Email address"
+            placeholderTextColor="#9BA3AF"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={email}
+            onChangeText={setEmail}
+          />
+          <TextInput
+            style={[s.input, { marginTop: 12 }]}
+            placeholder="Password (8 or more characters)"
+            placeholderTextColor="#9BA3AF"
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+          />
+        </>
+      )}
 
       <Text style={s.sectionLabel}>Select your gender</Text>
       <View style={s.row}>
@@ -142,7 +169,7 @@ export default function Signup() {
         onPress={onContinue}
         disabled={!canContinue}
       >
-        <Text style={s.primaryText}>{loading ? 'Please wait…' : 'Continue'}</Text>
+        <Text style={s.primaryText}>{busy ? 'Please wait…' : 'Continue'}</Text>
       </Pressable>
     </View>
   );

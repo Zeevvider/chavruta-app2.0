@@ -1,7 +1,7 @@
 // src/matching/fromSupabase.ts
 // Turns rows from the Supabase tables (supabase/migrations) into the
 // LearnerProfile shape the matching engine expects.
-import type { LearnerProfile, WeeklySlot } from './matching';
+import type { LearnerProfile, WeeklySlot } from './matching.ts';
 
 export type ProfileRow = {
   id: string;
