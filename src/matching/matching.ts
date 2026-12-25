@@ -5,10 +5,13 @@
 // server, and in Node's built-in test runner (see tests/matching.test.ts).
 //
 // Hard rules (a candidate who fails one is never suggested):
-//   1. Not yourself and not someone you excluded (already matched, passed, blocked).
-//   2. Same gender: boys are matched with boys, girls with girls.
-//   3. At least one shared language.
-//   4. Enough free time in common each week (default 30 minutes).
+//   1. Both learners are 18 or over.
+//   2. Not yourself, not someone you excluded (already matched, passed),
+//      and neither of you has blocked the other.
+//   3. Gender: each learner chooses 'same' (same gender only, the default) or
+//      'any'. A man and a woman are matched only when BOTH chose 'any'.
+//   4. At least one shared language.
+//   5. Enough free time in common each week (default 30 minutes).
 //
 // Everyone who passes gets a score from 0 to 100:
 //   topics 40 + shared free time 30 + level 30.
@@ -17,6 +20,8 @@
 
 export type Gender = 'male' | 'female';
 export type Level = 'beginner' | 'intermediate' | 'advanced';
+/** 'same' = same gender only (default). 'any' = open to men and women. */
+export type MatchPreference = 'same' | 'any';
 
 /** A block of free time in the learner's own time zone. day: 0 = Sunday ... 6 = Shabbat. */
 export type WeeklySlot = {
@@ -29,6 +34,9 @@ export type LearnerProfile = {
   id: string;
   name: string;
   gender: Gender;
+  birthDate: string; // "YYYY-MM-DD"
+  matchPreference?: MatchPreference; // default 'same'
+  blockedIds?: string[]; // learners this person has blocked
   level: Level;
   languages: string[];
   topics: string[];
@@ -56,6 +64,7 @@ export type MatchOptions = {
   referenceDate?: Date; // which date's time-zone offsets to use (summer time); default now
 };
 
+export const MIN_AGE = 18;
 export const WEEK_MINUTES = 7 * 24 * 60;
 const DAY_MINUTES = 24 * 60;
 const LEVEL_RANK: Record<Level, number> = { beginner: 0, intermediate: 1, advanced: 2 };
@@ -164,6 +173,28 @@ export function sharedWindows(a: UtcWindow[], b: UtcWindow[]): UtcWindow[] {
 
 const totalMinutes = (ws: UtcWindow[]) => ws.reduce((sum, w) => sum + (w.end - w.start), 0);
 
+/** Age in whole years on `on`. */
+export function ageOn(birthDate: string, on: Date = new Date()): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
+  if (!m) throw new Error(`Bad birth date "${birthDate}", expected YYYY-MM-DD`);
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  let age = on.getUTCFullYear() - y;
+  const beforeBirthday = on.getUTCMonth() + 1 < mo || (on.getUTCMonth() + 1 === mo && on.getUTCDate() < d);
+  if (beforeBirthday) age--;
+  return age;
+}
+
+export const isAdult = (birthDate: string, on: Date = new Date()) => ageOn(birthDate, on) >= MIN_AGE;
+
+/** True when the two learners' gender choices allow them to be matched. */
+export function genderAllowed(a: LearnerProfile, b: LearnerProfile): boolean {
+  if (a.gender === b.gender) return true;
+  return (a.matchPreference ?? 'same') === 'any' && (b.matchPreference ?? 'same') === 'any';
+}
+
+const blocked = (a: LearnerProfile, b: LearnerProfile) =>
+  !!a.blockedIds?.includes(b.id) || !!b.blockedIds?.includes(a.id);
+
 // ---------- scoring ----------
 
 /** Score one pair, or return null if a hard rule rules the pair out. */
@@ -176,8 +207,10 @@ export function scorePair(
   const ref = options.referenceDate ?? new Date();
 
   if (candidate.id === me.id) return null;
+  if (!isAdult(me.birthDate, ref) || !isAdult(candidate.birthDate, ref)) return null;
   if (options.excludeIds?.includes(candidate.id)) return null;
-  if (candidate.gender !== me.gender) return null;
+  if (blocked(me, candidate)) return null;
+  if (!genderAllowed(me, candidate)) return null;
 
   const sharedLanguages = intersect(me.languages, candidate.languages);
   if (sharedLanguages.length === 0) return null;

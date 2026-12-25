@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   type LearnerProfile,
+  ageOn,
   mergeWindows,
   parseTime,
   scorePair,
@@ -22,6 +23,7 @@ function learner(over: Partial<LearnerProfile> & { id: string }): LearnerProfile
   return {
     name: over.id,
     gender: 'male',
+    birthDate: '1995-06-01',
     level: 'intermediate',
     languages: ['English'],
     topics: ['Gemara'],
@@ -129,13 +131,47 @@ test('Jerusalem evening meets New York lunchtime across time zones', () => {
   });
 });
 
-test('boys are matched only with boys and girls only with girls', () => {
+test('by default, women are matched only with women and men only with men', () => {
   const me = learner({ id: 'me', gender: 'female' });
   const results = suggestMatches(me, [
-    learner({ id: 'boy', gender: 'male' }),
-    learner({ id: 'girl', gender: 'female' }),
+    learner({ id: 'man', gender: 'male', matchPreference: 'any' }),
+    learner({ id: 'woman', gender: 'female' }),
   ], { referenceDate: WINTER });
-  assert.deepEqual(results.map((r) => r.candidate.id), ['girl']);
+  assert.deepEqual(results.map((r) => r.candidate.id), ['woman']);
+});
+
+test('a man and a woman are matched only when both are open to it', () => {
+  const me = learner({ id: 'me', gender: 'female', matchPreference: 'any' });
+  const results = suggestMatches(me, [
+    learner({ id: 'open-man', gender: 'male', matchPreference: 'any' }),
+    learner({ id: 'same-only-man', gender: 'male', matchPreference: 'same' }),
+    learner({ id: 'default-man', gender: 'male' }),
+    learner({ id: 'woman', gender: 'female' }),
+  ], { referenceDate: WINTER });
+  assert.deepEqual(results.map((r) => r.candidate.id).sort(), ['open-man', 'woman']);
+});
+
+test('ageOn counts whole years and the birthday itself', () => {
+  assert.equal(ageOn('2008-01-15', WINTER), 18); // 18th birthday is the reference day
+  assert.equal(ageOn('2008-01-16', WINTER), 17);
+  assert.throws(() => ageOn('15/01/2008', WINTER));
+});
+
+test('anyone under 18 is never suggested, and an under-18 searcher gets nothing', () => {
+  const adult = learner({ id: 'adult' });
+  const minor = learner({ id: 'minor', birthDate: '2009-03-01' });
+  assert.deepEqual(suggestMatches(adult, [minor], { referenceDate: WINTER }), []);
+  assert.deepEqual(suggestMatches(minor, [adult], { referenceDate: WINTER }), []);
+});
+
+test('a block works both ways', () => {
+  const me = learner({ id: 'me', blockedIds: ['i-blocked'] });
+  const results = suggestMatches(me, [
+    learner({ id: 'i-blocked' }),
+    learner({ id: 'blocked-me', blockedIds: ['me'] }),
+    learner({ id: 'ok' }),
+  ], { referenceDate: WINTER });
+  assert.deepEqual(results.map((r) => r.candidate.id), ['ok']);
 });
 
 test('hard rules: no shared language, too little time, self and excluded are left out', () => {
