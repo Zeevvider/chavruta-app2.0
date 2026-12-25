@@ -50,7 +50,7 @@ export default function ChavrutaScreen() {
         <HeroSection
           userName={you.name}
           userLevel={you.level}
-          onFindChavrutaPress={() => setTab('matches')}
+          onFindChavrutaPress={() => router.push('/chavruta/suggestions')}
         />
 
         {/* Tabs */}
