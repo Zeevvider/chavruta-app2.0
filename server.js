@@ -7,9 +7,14 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Replace with your API credentials
-const apiKey = "APIwnvsMbWX5Ry9";
-const apiSecret = "CYkmmGzCjJg0ZhDKvxe9qCwcrB7UGGq9A7yf5Zf2fwsD"; // paste from LiveKit
+// LiveKit credentials come from the environment, never from this file.
+// Set LIVEKIT_API_KEY and LIVEKIT_API_SECRET before starting the server.
+const apiKey = process.env.LIVEKIT_API_KEY;
+const apiSecret = process.env.LIVEKIT_API_SECRET;
+if (!apiKey || !apiSecret) {
+  console.error("Missing LIVEKIT_API_KEY or LIVEKIT_API_SECRET");
+  process.exit(1);
+}
 
 app.post("/get-token", (req, res) => {
   const { identity, roomName } = req.body;
