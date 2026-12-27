@@ -1,0 +1,45 @@
+# Builds a Stender test app file (APK) for Android on every push to the
+# matching-engine branch, or by hand from the Actions tab.
+# The APK is attached to the run as "stender-android-apk".
+name: Android test APK
+
+on:
+  push:
+    branches: [matching-engine]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Run tests
+        run: npm test
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stender-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
