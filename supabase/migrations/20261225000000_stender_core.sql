@@ -136,6 +136,15 @@ drop trigger if exists profiles_touch on public.profiles;
 create trigger profiles_touch before update on public.profiles
   for each row execute function public.touch_updated_at();
 
+-- ---------- API access ----------
+-- New Supabase projects may not expose new tables to the app automatically,
+-- so grant it here. Row security below still decides which rows each learner sees.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.profiles, public.availability, public.chavruta_requests,
+  public.sessions, public.blocks, public.reports
+  to authenticated;
+
 -- ---------- row level security ----------
 alter table public.profiles          enable row level security;
 alter table public.availability      enable row level security;
