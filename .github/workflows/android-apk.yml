@@ -43,3 +43,38 @@ jobs:
           name: stender-android-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+  # Installs the APK on an Android emulator, opens it, and reports any crash
+  # as an annotation on the run, so a crash on open shows up here first.
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stender-android-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Open the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r app-release.apk
+            adb logcat -c
+            adb shell monkey -p com.anonymous.chavrutaapp2.x0 -c android.intent.category.LAUNCHER 1
+            sleep 25
+            adb logcat -d -v brief > logcat.txt || true
+            adb shell pidof com.anonymous.chavrutaapp2.x0 > pid.txt || true
+            grep -E "FATAL EXCEPTION|AndroidRuntime|ReactNativeJS|Unhandled JS Exception|SoLoader|libc +: Fatal|DEBUG +:" logcat.txt | head -120 > crash.txt || true
+            if [ -s pid.txt ]; then echo "::notice title=Smoke test::App is still running after 25 seconds"; else echo "::error title=Smoke test::App is not running after 25 seconds"; fi
+            if [ -s crash.txt ]; then echo "::error title=Crash log::$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' crash.txt | cut -c1-60000)"; fi
